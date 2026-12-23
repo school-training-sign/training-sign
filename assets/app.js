@@ -64,7 +64,6 @@ const state = {
   adminData: null,
   records: [],
   strokes: [],
-  drawing: false,
   currentStroke: null,
   demoAdminData: null,
   activePreview: null,
@@ -579,6 +578,7 @@ function bindMobileFullscreen() {
 }
 
 function showPanel(panelId) {
+  if (panelId !== 'signaturePanel') stopDrawing();
   document.body.dataset.panel = panelId;
   ['loadingPanel', 'invalidPanel', 'trainingPanel', 'personPanel', 'signaturePanel', 'successPanel']
     .forEach(id => setHidden($(id), id !== panelId));
@@ -873,7 +873,6 @@ function goToSignature() {
   state.currentStroke = null;
   drawSignature();
   showPanel('signaturePanel');
-  requestAnimationFrame(resizeCanvas);
 }
 
 function clearPublicOnsiteCode() {
@@ -926,67 +925,129 @@ function clearSignature() {
 }
 
 function undoSignature() {
+  state.currentStroke = null;
   state.strokes.pop();
   drawSignature();
   rememberCurrentSignature();
 }
 
-function resizeCanvas() {
-  const canvas = $('signatureCanvas');
-  if (!canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.max(1, Math.round(rect.width * ratio));
-  canvas.height = Math.max(1, Math.round(rect.height * ratio));
-  drawSignature();
+// 화면에는 크기 변화로 지워지지 않는 SVG를 쓰고 같은 좌표를 제출할 때만 PNG로 만든다.
+function strokePath(points) {
+  const coords = points.map(p => (p.x * 600).toFixed(2) + ' ' + (p.y * 220).toFixed(2));
+  return 'M' + coords.join(' L') + (points.length === 1 ? ' l0.01 0' : '');
 }
 
-function drawSignature(targetCanvas = $('signatureCanvas'), width = targetCanvas.width, height = targetCanvas.height) {
-  if (!targetCanvas) return;
-  const context = targetCanvas.getContext('2d');
-  context.clearRect(0, 0, width, height);
-  context.lineCap = 'round';
-  context.lineJoin = 'round';
-  context.strokeStyle = '#13201d';
-  context.lineWidth = Math.max(2, width / 250);
-  for (const stroke of state.strokes) {
-    if (!stroke.length) continue;
-    context.beginPath();
-    context.moveTo(stroke[0].x * width, stroke[0].y * height);
-    for (const point of stroke.slice(1)) context.lineTo(point.x * width, point.y * height);
-    if (stroke.length === 1) context.lineTo(stroke[0].x * width + .01, stroke[0].y * height + .01);
-    context.stroke();
-  }
+function drawStroke(points) {
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  line.setAttribute('vector-effect', 'non-scaling-stroke');
+  line.setAttribute('d', strokePath(points));
+  $('signatureInk').append(line);
+  return line;
 }
 
-function canvasPoint(event) {
-  const rect = $('signatureCanvas').getBoundingClientRect();
+function drawSignature() {
+  $('signatureInk').replaceChildren();
+  for (const points of state.strokes) if (points.length) drawStroke(points);
+}
+
+function signaturePoint(sample) {
+  const rect = $('signatureInk').getBoundingClientRect();
+  if (!rect.width || !rect.height || !Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) return null;
   return {
-    x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
-    y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height))
+    x: Math.min(1, Math.max(0, (sample.clientX - rect.left) / rect.width)),
+    y: Math.min(1, Math.max(0, (sample.clientY - rect.top) / rect.height))
   };
 }
 
-function startDrawing(event) {
-  event.preventDefault();
-  state.drawing = true;
-  state.currentStroke = [canvasPoint(event)];
-  state.strokes.push(state.currentStroke);
-  $('signatureCanvas').setPointerCapture?.(event.pointerId);
-  drawSignature();
+function startDrawing(sample, contact) {
+  const point = signaturePoint(sample);
+  if (!point) return;
+  const points = [point];
+  state.strokes.push(points);
+  state.currentStroke = { ...contact, points, line: drawStroke(points), source: '' };
 }
 
-function continueDrawing(event) {
-  if (!state.drawing || !state.currentStroke) return;
-  event.preventDefault();
-  state.currentStroke.push(canvasPoint(event));
-  drawSignature();
+function continueDrawing(sample, source) {
+  const stroke = state.currentStroke;
+  // 한 번의 손가락 움직임이 두 종류의 이벤트로 오는 기기에서도 선은 한 번만 그린다.
+  if (!stroke || (stroke.source && stroke.source !== source)) return;
+  const point = signaturePoint(sample);
+  const last = stroke.points[stroke.points.length - 1];
+  if (!point || (point.x === last.x && point.y === last.y)) return;
+  stroke.source = source;
+  stroke.points.push(point);
+  stroke.line.setAttribute('d', strokePath(stroke.points));
 }
 
 function stopDrawing() {
-  state.drawing = false;
+  if (!state.currentStroke) return;
   state.currentStroke = null;
   rememberCurrentSignature();
+}
+
+function bindSignatureInput() {
+  const pad = $('signaturePad');
+  const blockGesture = event => { if (event.cancelable) event.preventDefault(); };
+  pad.addEventListener('contextmenu', blockGesture);
+  pad.addEventListener('touchstart', event => {
+    blockGesture(event);
+    const finger = event.changedTouches[0];
+    if (!finger) return;
+    const stroke = state.currentStroke;
+    if (!stroke) startDrawing(finger, { kind: 'touch', touchId: finger.identifier });
+    else if (stroke.kind === 'touch' && stroke.touchId == null) stroke.touchId = finger.identifier;
+  }, { passive: false });
+
+  function handleTouch(event) {
+    blockGesture(event);
+    const id = state.currentStroke?.touchId;
+    if (id == null) return;
+    const finger = Array.from(event.changedTouches).find(t => t.identifier === id);
+    if (!finger && event.touches.length) return;
+    if (finger && event.type !== 'touchcancel') continueDrawing(finger, 'touch');
+    if (event.type !== 'touchmove') stopDrawing();
+  }
+  for (const type of ['touchmove', 'touchend', 'touchcancel']) {
+    pad.addEventListener(type, handleTouch, { passive: false });
+  }
+
+  function pointerDown(event) {
+    if (event.isPrimary === false || event.button > 0) return;
+    blockGesture(event);
+    const kind = event.pointerType || 'mouse';
+    const stroke = state.currentStroke;
+    if (!stroke) startDrawing(event, { kind, pointerId: event.pointerId ?? 'mouse' });
+    else if (kind === 'touch' && stroke.kind === 'touch' && stroke.pointerId == null) stroke.pointerId = event.pointerId;
+    else return;
+    if (event.pointerId != null) {
+      try { pad.setPointerCapture?.(event.pointerId); } catch { /* 캡처 없이도 창에서 이동·종료를 받는다. */ }
+    }
+  }
+  function pointerMove(event) {
+    const stroke = state.currentStroke;
+    if (!stroke || stroke.pointerId !== (event.pointerId ?? 'mouse')) return;
+    if (stroke.kind === 'mouse' && event.buttons === 0) return stopDrawing();
+    continueDrawing(event, 'pointer');
+  }
+  function pointerEnd(event) {
+    const stroke = state.currentStroke;
+    if (!stroke || stroke.pointerId !== (event.pointerId ?? 'mouse')) return;
+    if (stroke.touchId != null && event.type !== 'pointerup') {
+      // 일부 앱은 터치가 이어지는 중에도 포인터 전달을 취소한다.
+      stroke.pointerId = null;
+      stroke.source = 'touch';
+      return;
+    }
+    if (event.type === 'pointerup' || event.type === 'mouseup') continueDrawing(event, 'pointer');
+    stopDrawing();
+  }
+  const prefix = window.PointerEvent ? 'pointer' : 'mouse';
+  pad.addEventListener(prefix + 'down', pointerDown);
+  window.addEventListener(prefix + 'move', pointerMove);
+  window.addEventListener(prefix + 'up', pointerEnd);
+  window.addEventListener('pointercancel', pointerEnd);
+  pad.addEventListener('lostpointercapture', pointerEnd);
+  window.addEventListener('blur', stopDrawing);
 }
 
 function signatureDataUrl() {
@@ -994,9 +1055,19 @@ function signatureDataUrl() {
   canvas.width = 600;
   canvas.height = 220;
   const context = canvas.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  drawSignature(canvas, canvas.width, canvas.height);
+  if (!context) throw new Error('서명 이미지를 만들 수 없습니다. 기본 브라우저에서 다시 열어 주세요.');
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.strokeStyle = '#13201d';
+  context.lineWidth = canvas.width / 250;
+  for (const stroke of state.strokes) {
+    if (!stroke.length) continue;
+    context.beginPath();
+    context.moveTo(stroke[0].x * canvas.width, stroke[0].y * canvas.height);
+    for (const point of stroke.slice(1)) context.lineTo(point.x * canvas.width, point.y * canvas.height);
+    if (stroke.length === 1) context.lineTo(stroke[0].x * canvas.width + .01, stroke[0].y * canvas.height + .01);
+    context.stroke();
+  }
   return canvas.toDataURL('image/png');
 }
 
@@ -3088,11 +3159,7 @@ function bindEvents() {
       submitSignature();
     }
   });
-  $('signatureCanvas').addEventListener('pointerdown', startDrawing);
-  $('signatureCanvas').addEventListener('pointermove', continueDrawing);
-  $('signatureCanvas').addEventListener('pointerup', stopDrawing);
-  $('signatureCanvas').addEventListener('pointercancel', stopDrawing);
-  new ResizeObserver(resizeCanvas).observe($('signatureCanvas'));
+  bindSignatureInput();
   $('shareButton').addEventListener('click', openShareDialog);
   $('copyShareUrl').addEventListener('click', () => copyText($('shareUrl').value, '공유 링크를 복사했습니다.'));
   $('printShareQr').addEventListener('click', () => printQrPoster($('shareUrl').value));

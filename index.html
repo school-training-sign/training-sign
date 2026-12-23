@@ -13,11 +13,11 @@
   <link id="faviconLink" rel="icon" type="image/svg+xml" href="favicon.svg?v=20260720.5">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link rel="stylesheet" href="assets/styles.css?v=20261223.2">
+  <link rel="stylesheet" href="assets/styles.css?v=20261223.3">
   <script src="assets/config.js?v=20260911.1"></script>
   <script src="assets/public-bootstrap.js?v=20260911.1"></script>
   <script src="vendor/qrcode.js" defer></script>
-  <script type="module" src="assets/app.js?v=20261223.2"></script>
+  <script type="module" src="assets/app.js?v=20261223.3"></script>
 </head>
 <body data-panel="loadingPanel">
   <a class="skip-link" href="#mainContent">본문으로 바로가기</a>
@@ -139,9 +139,9 @@
           <button id="clearSignature" class="text-button" type="button">모두 지우기</button>
         </div>
       </div>
-      <div class="signature-frame">
-        <canvas id="signatureCanvas" aria-label="서명 입력란"></canvas>
-        <span class="signature-guide" aria-hidden="true">서명</span>
+        <div id="signaturePad" class="signature-frame" role="group" aria-label="서명 입력란">
+          <svg id="signatureInk" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true"
+               fill="none" stroke="#13201d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg>
       </div>
       <p id="signatureDraftStatus" class="signature-draft-status hidden" role="status">작성한 서명은 이 기기에 자동 저장됩니다.</p>
       <button id="openPrivacy" class="text-button signature-privacy-link" type="button">개인정보 처리 안내 보기</button>

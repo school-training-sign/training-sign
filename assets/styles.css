@@ -103,9 +103,8 @@ h2, h3 { letter-spacing: -.025em; }
 .button.full { width: 100%; }
 .text-button, .footer-link { border: 0; background: transparent; color: var(--brand); font-weight: 750; padding: .35rem; }
 .canvas-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; color: var(--muted); font-size: .84rem; }
-.signature-frame { position: relative; margin-top: .55rem; overflow: hidden; border: 2px dashed #b9c8c3; border-radius: 16px; background: #fff; touch-action: none; }
-#signatureCanvas { display: block; width: 100%; height: 220px; cursor: crosshair; touch-action: none; }
-.signature-guide { position: absolute; right: 1.2rem; bottom: .8rem; z-index: -1; color: #dce4e1; font-size: 2rem; font-weight: 900; }
+.signature-frame { margin-top: .55rem; overflow: hidden; border: 2px dashed #b9c8c3; border-radius: 16px; background: #fff; cursor: crosshair; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#signatureInk { display: block; width: 100%; height: 220px; pointer-events: none; }
 .inline-check input { width: 18px; min-height: 18px; margin-top: .08rem; accent-color: var(--brand); }
 .signature-privacy-link { display: block; margin-top: .55rem; font-size: .82rem; }
 .signature-draft-status { margin: .5rem 0 0; color: var(--muted); font-size: .76rem; }
