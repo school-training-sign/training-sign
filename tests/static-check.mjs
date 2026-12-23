@@ -189,7 +189,7 @@ expect(read('vendor/xlsx.full.min.js').includes('0.20.3'), 'SheetJS가 고정 �
 expect(!/<script[^>]+xlsx\.full\.min\.js/.test(index), '일반 참여자 화면이 SheetJS를 즉시 불러오고 있습니다.');
 expect(/function loadXlsxLibrary\(\)/.test(app) && /asset', 'sheetjs'/.test(app) && /await loadXlsxLibrary\(\)/.test(app), '관리자 엑셀 기능의 SheetJS 지연 로딩이 누락되었습니다.');
 expect(/createHtmlOutputFromFile\('SheetJS'\)/.test(backend) && /MimeType\.JAVASCRIPT/.test(backend), 'Apps Script가 자체 SheetJS 자산을 제공하지 않습니다.');
-expect(/assets\/config\.js\?v=20260911\.1/.test(index) && /assets\/public-bootstrap\.js\?v=20260911\.1/.test(index) && /assets\/app\.js\?v=20260911\.1/.test(index), 'Pages 전환 파일의 캐시 버전이 갱신되지 않았습니다.');
+expect(/assets\/config\.js\?v=20260911\.1/.test(index) && /assets\/public-bootstrap\.js\?v=20260911\.1/.test(index) && /assets\/app\.js\?v=20261223\.1/.test(index) && /assets\/styles\.css\?v=20261223\.1/.test(index), 'Pages 전환 파일의 캐시 버전이 갱신되지 않았습니다.');
 expect(/rel="preconnect" href="https:\/\/script\.google\.com"/.test(index), '공개 API 연결 준비가 누락되었습니다.');
 expect(/TRAINING_SIGN_PUBLIC_DATA_PREFETCH/.test(read('assets/public-bootstrap.js')) && /prefetched\.promise/.test(app), '첫 공개 데이터 요청을 앱 파일 로딩과 겹치지 않습니다.');
 expect(/function getPublicData_\(shareToken\)[\s\S]*requireShareToken_\(shareToken\)[\s\S]*readCachedPublicData_/.test(backend), '공유 키 검증 뒤 공개 데이터 캐시를 사용하지 않습니다.');

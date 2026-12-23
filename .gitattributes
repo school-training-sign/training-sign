@@ -1,0 +1,2 @@
+# The Apps Script builder writes LF and the bundle tests compare the exact bytes.
+apps-script/*.html text eol=lf

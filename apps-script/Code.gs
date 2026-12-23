@@ -5,7 +5,7 @@
  */
 
 const APP = Object.freeze({
-  VERSION: '1.10.1',
+  VERSION: '1.11.0',
   TIME_ZONE: 'Asia/Seoul',
   DATA_FILE: '학교 연수 전자서명 데이터',
   GUIDE_SHEET: '사용설명서',
@@ -181,6 +181,7 @@ function dispatch_(request) {
   if (action === 'complete_setup') return completeSetup_(request);
   if (action === 'admin_login') return adminLogin_(request.password, request.view);
   if (action === 'get_public_data') return getPublicData_(request.shareToken);
+  if (action === 'get_my_unsigned_trainings') return getMyUnsignedTrainings_(request.shareToken, request.staffId);
   if (action === 'submit_signature') return submitSignature_(request);
 
   const sessionToken = requireAdminSession_(request.sessionToken);
@@ -426,6 +427,24 @@ function getPublicData_(shareToken) {
   const data = { settings: settings, staff: staff, trainings: trainings, privacyReady: true, serverDate: today };
   writeCachedPublicData_(revision, today, data);
   return data;
+}
+
+function getMyUnsignedTrainings_(shareToken, staffId) {
+  // 공통 캐시에는 서명 여부를 넣지 않는다. 공유 키와 공개 대상은 기존 참여 화면과 동일하게 검증한다.
+  const data = getPublicData_(shareToken);
+  const id = id_(staffId, '구성원');
+  const person = data.staff.find(row => row.id === id && row.active);
+  if (!person) apiError_('STAFF_NOT_FOUND', '현재 서명 대상 명단에서 찾을 수 없습니다. 처음 화면에서 다시 선택해 주세요.');
+  const pending = new Map();
+  data.trainings.forEach(function(training) {
+    if (trainingTargetsStaff_(training, person)) pending.set(training.id, training);
+  });
+  readRows_(SHEETS.SIGNATURES).forEach(function(record) {
+    if (String(record.staffId) !== id) return;
+    const training = pending.get(String(record.trainingId));
+    if (training && signatureMatchesTrainingDate_(record, training, data.serverDate)) pending.delete(training.id);
+  });
+  return { trainingIds: Array.from(pending.keys()), serverDate: data.serverDate };
 }
 
 function publicDataRevision_() {
@@ -1337,6 +1356,8 @@ function startExport_(request) {
   const sort = ['registration', 'department', 'name'].indexOf(request.sort) >= 0 ? request.sort : 'registration';
   const outputType = ['pdf', 'xlsx', 'print'].indexOf(request.outputType) >= 0 ? request.outputType : 'pdf';
   const showRate = bool_(request.showRate);
+  const showSignTime = request.showSignTime === undefined || bool_(request.showSignTime);
+  const excludeOffice = bool_(request.excludeOffice);
   const training = findRow_(SHEETS.TRAININGS, 'id', trainingId);
   if (!training) apiError_('NOT_FOUND', '연수를 찾을 수 없습니다.');
   const trainingDate = sheetDateText_(training.date);
@@ -1344,7 +1365,8 @@ function startExport_(request) {
     apiError_('TRAINING_DATE', '해당 연수는 ' + trainingDate + '만 출력할 수 있습니다.');
   }
   const scopedSignatures = readScopedSignatures_(trainingId, training, date);
-  const roster = buildExportRoster_(trainingId, date, sort, training, scopedSignatures);
+  const roster = buildExportRoster_(trainingId, date, sort, training, scopedSignatures, { showSignTime, excludeOffice });
+  if (excludeOffice && !roster.length) apiError_('EMPTY_ROSTER', '행정실을 제외하면 출력할 사람이 없습니다. 제외 옵션을 해제해 주세요.');
   if (roster.length > APP.MAX_EXPORT_ROWS) apiError_('EXPORT_LIMIT', '한 번에 출력할 수 있는 인원은 ' + APP.MAX_EXPORT_ROWS + '명입니다.');
 
   const exportFolder = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('EXPORT_FOLDER_ID'));
@@ -1384,7 +1406,7 @@ function readScopedSignatures_(trainingId, training, date) {
     .sort(function(a, b) { return String(a.createdAt).localeCompare(String(b.createdAt)); });
 }
 
-function buildExportRoster_(trainingId, date, sort, training, scopedSignatures) {
+function buildExportRoster_(trainingId, date, sort, training, scopedSignatures, options = {}) {
   training = training || findRow_(SHEETS.TRAININGS, 'id', trainingId);
   if (!training) apiError_('NOT_FOUND', '연수를 찾을 수 없습니다.');
   const signatures = scopedSignatures || readScopedSignatures_(trainingId, training, date);
@@ -1420,12 +1442,17 @@ function buildExportRoster_(trainingId, date, sort, training, scopedSignatures) 
       signatureId: signature.id, sortOrder: 1000000 + index, createdAt: signature.createdAt || ''
     });
   });
-  roster.sort(function(a, b) {
+  // 비활성·삭제된 구성원의 과거 서명까지 합친 뒤, 표·서명률·이미지·원본 삭제 범위를 한 번에 결정한다.
+  const output = options.excludeOffice
+    ? roster.filter(row => String(row.department || '').replace(/\s/g, '') !== '행정실')
+    : roster;
+  if (options.showSignTime === false) output.forEach(row => { row.time = ''; });
+  output.sort(function(a, b) {
     if (sort === 'name') return compareKo_(a.name, b.name) || compareKo_(a.department, b.department);
     if (sort === 'department') return compareKo_(a.department, b.department) || compareKo_(a.name, b.name) || number_(a.sortOrder) - number_(b.sortOrder);
     return number_(a.sortOrder) - number_(b.sortOrder) || String(a.createdAt).localeCompare(String(b.createdAt));
   });
-  return roster;
+  return output;
 }
 
 function exportSignatureTime_(signature, training, outputDate) {

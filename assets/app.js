@@ -32,6 +32,7 @@ const DRAFT_STORAGE_SCOPE = String(window.TRAINING_SIGN_CONFIG?.DRAFT_STORAGE_SC
   .replace(/[^a-z0-9_-]/gi, '')
   .slice(0, 40) || 'default';
 const SIGNER_DRAFT_KEY = `training-sign:signer-draft:${DRAFT_STORAGE_SCOPE}`;
+const MY_STAFF_KEY = `training-sign:my-staff:${DRAFT_STORAGE_SCOPE}`;
 const SIGNER_DRAFT_MAX_CHARS = 500000;
 const EXPORT_SETTINGS_KEY = 'training-sign:export-settings';
 const ADMIN_SYNC_MS = 30000;
@@ -55,6 +56,10 @@ const state = {
   publicData: null,
   selectedTraining: null,
   selectedStaff: null,
+  myStaffId: '',
+  myUnsignedView: false,
+  myUnsignedRequest: 0,
+  demoSigned: new Set(),
   adminSession: '',
   adminData: null,
   records: [],
@@ -344,6 +349,13 @@ function demoRpc(action, payload) {
     };
   }
   if (action === 'get_public_data') return Promise.resolve(demoData);
+  if (action === 'get_my_unsigned_trainings') {
+    const person = demoData.staff.find(item => item.id === payload.staffId);
+    const trainingIds = demoData.trainings.filter(training =>
+      person && isStaffIncludedInTraining(training, person) && !demoSignTime(training, person)
+    ).map(training => training.id);
+    return Promise.resolve({ trainingIds, serverDate: todaySeoul() });
+  }
   if (action === 'submit_signature') {
     const training = state.demoAdminData.trainings.find(item => item.id === payload.trainingId);
     if (training?.onsiteCodeRequired) {
@@ -354,6 +366,7 @@ function demoRpc(action, payload) {
         return Promise.reject(Object.assign(new Error('현장 접수 코드가 올바르지 않습니다.'), { code: 'BAD_RECEPTION_CODE' }));
       }
     }
+    state.demoSigned.add(payload.trainingId + '/' + payload.staffId);
     return Promise.resolve({ registeredAt: new Date().toISOString(), demo: true });
   }
   if (action === 'get_setup_status') return Promise.resolve({ initialized: true, adminConfigured: true });
@@ -379,13 +392,13 @@ function demoRpc(action, payload) {
     if (!training.daily && payload.date !== training.date) {
       return Promise.reject(Object.assign(new Error('이 연수는 등록된 날짜의 현황만 볼 수 있습니다.'), { code: 'INVALID_DATE' }));
     }
-    const people = staffForTraining(state.demoAdminData.staff, training).map((person, index) => ({
+    const people = staffForTraining(state.demoAdminData.staff, training).map(person => ({
       staffId: person.id,
       department: person.department,
       name: person.name,
       sortOrder: person.sortOrder,
-      status: index < 2 ? 'signed' : 'unsigned',
-      signTime: index < 2 ? (index ? '10:20' : '10:12') : ''
+      status: demoSignTime(training, person) ? 'signed' : 'unsigned',
+      signTime: demoSignTime(training, person)
     }));
     const signedCount = people.filter(person => person.status === 'signed').length;
     return Promise.resolve({
@@ -451,10 +464,15 @@ function demoRpc(action, payload) {
   ] });
   if (action === 'start_export') {
     const demoTraining = state.demoAdminData.trainings.find(item => item.id === payload.trainingId);
+    const people = staffForTraining(demoData.staff, demoTraining)
+      .filter(person => !payload.excludeOffice || person.department !== '행정실')
+      .map(person => ({ ...person, time: demoSignTime(demoTraining, person) }));
+    if (!people.length) return Promise.reject(new Error('행정실을 제외하면 출력할 사람이 없습니다. 제외 옵션을 해제해 주세요.'));
     const job = {
       jobId: `demo-export-${Date.now()}`, trainingId: payload.trainingId, trainingTitle: demoTraining?.title || '데모 연수', date: payload.date,
       sort: payload.sort, columns: payload.columns, showRate: payload.showRate, outputType: payload.outputType,
-      status: 'queued', progress: 0, total: 2, hasPreview: false, hasPdf: false, hasXlsx: false, canPurge: false
+      people, showSignTime: payload.showSignTime,
+      status: 'queued', progress: 0, total: people.filter(person => person.time).length, hasPreview: false, hasPdf: false, hasXlsx: false, canPurge: false
     };
     state.demoAdminData.exports.unshift(job);
     return Promise.resolve(job);
@@ -462,7 +480,7 @@ function demoRpc(action, payload) {
   if (action === 'continue_export') {
     const job = state.demoAdminData.exports.find(item => item.jobId === payload.jobId);
     if (!job) return Promise.reject(new Error('데모 출력 작업을 찾을 수 없습니다.'));
-    Object.assign(job, { status: 'preview_ready', progress: 2, hasPreview: true });
+    Object.assign(job, { status: 'preview_ready', progress: job.total, hasPreview: true });
     return Promise.resolve(job);
   }
   if (action === 'finalize_export' || action === 'record_print_opened') {
@@ -470,6 +488,12 @@ function demoRpc(action, payload) {
   }
   if (['logout', 'download_export_chunk'].includes(action)) return Promise.resolve({});
   return Promise.reject(Object.assign(new Error('데모에서는 변경 내용을 저장하지 않습니다.'), { code: 'DEMO_READ_ONLY' }));
+}
+
+function demoSignTime(training, person) {
+  if (state.demoSigned.has(training.id + '/' + person.id)) return '14:30';
+  if (training.id === 'demo-training-2') return person.id === 'staff-5' ? '10:31' : '';
+  return ({ 'staff-1': '10:12', 'staff-3': '10:20' })[person.id] || '';
 }
 
 function applySettings(settings) {
@@ -502,11 +526,10 @@ function showPanel(panelId) {
   });
 }
 
-function renderTrainings() {
+function renderTrainings(trainings = state.publicData?.trainings || []) {
   const list = $('trainingList');
-  const trainings = state.publicData?.trainings || [];
   list.replaceChildren();
-  setHidden($('noTraining'), trainings.length > 0);
+  setHidden($('noTraining'), state.myUnsignedView || trainings.length > 0);
   trainings.forEach(training => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -516,6 +539,87 @@ function renderTrainings() {
     button.addEventListener('click', () => selectTraining(training.id));
     list.append(button);
   });
+}
+
+function rememberedStaffId() {
+  if (DEMO || REMEMBER_SIGNER_DRAFT) return '';
+  try { return localStorage.getItem(MY_STAFF_KEY) || ''; } catch { return ''; }
+}
+
+function saveMyStaffId(staffId) {
+  if (DEMO || REMEMBER_SIGNER_DRAFT) return;
+  try {
+    if (staffId) localStorage.setItem(MY_STAFF_KEY, staffId);
+    else localStorage.removeItem(MY_STAFF_KEY);
+  } catch {
+    $('rememberMyStaff').checked = false;
+    showToast('브라우저에서 기기 저장을 허용하지 않습니다.');
+  }
+}
+
+function setTrainingView(mine) {
+  state.myUnsignedRequest += 1;
+  state.myUnsignedView = mine;
+  $('showAllTrainings').setAttribute('aria-pressed', String(!mine));
+  $('showMyUnsigned').setAttribute('aria-pressed', String(mine));
+  setHidden($('myUnsignedFilters'), !mine);
+  showPanel('trainingPanel');
+  $('trainingPanel').scrollTop = 0;
+  if (!mine) return renderTrainings();
+  const staff = state.publicData.staff;
+  const person = staff.find(item => item.id === state.myStaffId);
+  const department = $('myDepartment');
+  department.replaceChildren(new Option('부서 선택', ''));
+  for (const name of activeDepartments(staff)) department.add(new Option(name, name));
+  department.value = person?.department || '';
+  renderMyStaff(person?.id);
+}
+
+function renderMyStaff(staffId = '') {
+  const department = $('myDepartment').value;
+  const select = $('myStaff');
+  select.replaceChildren(new Option('성명 선택', ''));
+  const people = groupStaffByDepartment(state.publicData.staff).get(department) || [];
+  for (const person of people) select.add(new Option(person.name, person.id));
+  select.disabled = !department;
+  select.value = staffId;
+  loadMyUnsigned();
+}
+
+async function loadMyUnsigned() {
+  const request = ++state.myUnsignedRequest;
+  const person = state.publicData.staff.find(item => item.id === $('myStaff').value);
+  state.myStaffId = person?.id || '';
+  const status = $('myUnsignedStatus');
+  const refresh = $('refreshMyUnsigned');
+  refresh.disabled = true;
+  setHidden($('resetMyStaff'), !person);
+  setHidden($('rememberMyStaffLabel'), !person || DEMO || REMEMBER_SIGNER_DRAFT);
+  $('rememberMyStaff').checked = Boolean(person && rememberedStaffId() === person.id);
+  renderTrainings([]);
+  if (!person) {
+    status.textContent = state.publicData.staff.length
+      ? '본인의 부서와 성명을 선택해 주세요.' : '현재 참여할 수 있는 연수가 없습니다.';
+    return;
+  }
+  status.textContent = '미서명 연수를 확인하고 있습니다.';
+  try {
+    const result = await rpc('get_my_unsigned_trainings', { shareToken, staffId: person.id }, { admin: false });
+    if (request !== state.myUnsignedRequest) return;
+    const ids = new Set(result.trainingIds);
+    const trainings = state.publicData.trainings.filter(item => ids.has(item.id) && isStaffIncludedInTraining(item, person));
+    if (trainings.length !== ids.size || result.serverDate !== state.publicData.serverDate) {
+      throw new Error('연수 목록이 변경되었습니다. 새로고침을 눌러 주세요.');
+    }
+    status.textContent = trainings.length
+      ? person.name + '님의 미서명 연수 ' + trainings.length + '건'
+      : person.name + '님이 서명할 연수가 남아 있지 않습니다.';
+    renderTrainings(trainings);
+  } catch (error) {
+    if (request === state.myUnsignedRequest) status.textContent = error.message || '미서명 연수를 불러오지 못했습니다.';
+  } finally {
+    if (request === state.myUnsignedRequest) refresh.disabled = false;
+  }
 }
 
 function publicTrainingTimeLabel(training) {
@@ -605,23 +709,27 @@ function rememberCurrentSignature() {
 }
 
 function restoreRememberedSigner() {
+  const preselectedId = state.myUnsignedView ? state.myStaffId : '';
   setHidden($('rememberedSignerNotice'), !REMEMBER_SIGNER_DRAFT);
   setHidden($('signatureDraftStatus'), !REMEMBER_SIGNER_DRAFT);
-  if (!REMEMBER_SIGNER_DRAFT || !state.selectedTraining) return;
+  setHidden($('viewMyUnsigned'), true);
   const saved = readSignerDraft();
-  if (!saved?.department || !saved.staffId) return;
+  if (!preselectedId && !saved?.staffId) return;
   const person = staffForTraining(state.publicData?.staff || [], state.selectedTraining)
-    .find(item => item.id === saved.staffId && item.department === saved.department);
+    .find(item => preselectedId ? item.id === preselectedId :
+      item.id === saved.staffId && item.department === saved.department && item.name === saved.name);
   if (!person) return;
   $('departmentSelect').value = person.department;
   renderStaffForDepartment();
   $('staffSelect').value = person.id;
   $('goToSignature').disabled = false;
+  setHidden($('viewMyUnsigned'), false);
 }
 
 function forgetSignerDraft() {
   try { localStorage.removeItem(SIGNER_DRAFT_KEY); } catch { /* 저장공간 접근이 차단된 경우 */ }
   state.selectedStaff = null;
+  state.myStaffId = '';
   state.strokes = [];
   state.currentStroke = null;
   $('departmentSelect').value = '';
@@ -663,10 +771,12 @@ function renderStaffForDepartment() {
   select.disabled = !department;
   state.selectedStaff = null;
   $('goToSignature').disabled = true;
+  setHidden($('viewMyUnsigned'), true);
 }
 
 function handleDepartmentSelection() {
   const department = $('departmentSelect').value;
+  state.myStaffId = '';
   renderStaffForDepartment();
   if (!REMEMBER_SIGNER_DRAFT) return;
   const current = readSignerDraft();
@@ -675,6 +785,8 @@ function handleDepartmentSelection() {
 
 function handleStaffSelection() {
   const person = state.publicData?.staff?.find(item => item.id === $('staffSelect').value) || null;
+  state.myStaffId = person?.id || '';
+  setHidden($('viewMyUnsigned'), !person);
   $('goToSignature').disabled = !person;
   if (person) rememberSelectedStaff(person);
 }
@@ -687,6 +799,7 @@ function goToSignature() {
   );
   if (!person) return;
   state.selectedStaff = person;
+  state.myStaffId = person.id;
   rememberSelectedStaff(person);
   $('signerSummary').textContent = `${state.selectedTraining.title} · ${person.department} ${person.name}`;
   preparePublicOnsiteCode(Boolean(state.selectedTraining.onsiteCodeRequired));
@@ -854,7 +967,9 @@ async function submitSignature() {
     ? (state.publicData.serverDate || todaySeoul())
     : state.selectedTraining.date;
   const duplicateKey = localDuplicateKey(state.selectedTraining.id, state.selectedStaff.id, date);
-  if (localStorage.getItem(duplicateKey)) {
+  let previouslySigned = false;
+  try { previouslySigned = Boolean(localStorage.getItem(duplicateKey)); } catch { /* 서버에서 중복을 확인합니다. */ }
+  if (previouslySigned) {
     const proceed = await requestConfirmation({
       title: '이미 서명한 기록이 있습니다',
       message: '이 기기에서 같은 연수에 서명한 기록이 있습니다. 서버에서 중복 여부를 다시 확인할까요?',
@@ -873,7 +988,7 @@ async function submitSignature() {
       signatureData: signatureDataUrl(),
       ...(onsiteCodeRequired ? { onsiteCode } : {})
     }, { admin: false });
-    localStorage.setItem(duplicateKey, result.registeredAt || new Date().toISOString());
+    try { localStorage.setItem(duplicateKey, result.registeredAt || new Date().toISOString()); } catch { /* 서버 저장 완료 */ }
     $('successMessage').textContent = `${state.selectedStaff.department} ${state.selectedStaff.name}님의 참여 확인이 완료되었습니다.${result.demo ? ' 데모이므로 실제 저장되지는 않았습니다.' : ''}`;
     clearPublicOnsiteCode();
     showPanel('successPanel');
@@ -2502,15 +2617,16 @@ async function startExport(event) {
     columns: Number($('exportColumns').value),
     sort: $('exportSort').value,
     showRate: $('exportShowRate').checked,
+    showSignTime: $('exportShowSignTime').checked,
+    excludeOffice: $('exportExcludeOffice').checked,
     outputType: $('exportOutputType').value
   };
   if (!payload.trainingId || !payload.date) return showToast('출력할 연수와 날짜를 확인해 주세요.');
   const previewToken = prepareExportPreviewLoading(training, payload);
   try {
-    localStorage.setItem(EXPORT_SETTINGS_KEY, JSON.stringify({
-      trainingId: payload.trainingId, date: payload.date, columns: String(payload.columns),
-      sort: payload.sort, showRate: payload.showRate, outputType: payload.outputType
-    }));
+    localStorage.setItem(EXPORT_SETTINGS_KEY, JSON.stringify(payload));
+  } catch { /* 브라우저 저장이 차단되어도 출력은 진행합니다. */ }
+  try {
     const job = await rpc('start_export', payload);
     upsertExportJob(job);
     setHidden($('exportProgress'), false);
@@ -2622,8 +2738,13 @@ function closeExportPreview() {
 }
 
 function demoPreviewHtml(job) {
-  const names = demoData.staff.map((person, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(person.department)}</td><td>${escapeHtml(person.name)}</td><td>${index < 2 ? '데모 서명' : '미서명'}</td></tr>`).join('');
-  return `<!doctype html><html lang="ko"><meta charset="utf-8"><body><h1>데모 연수 서명등록부</h1><p>${escapeHtml(formatKoreanDate(job.date))} · 데모 미리보기</p><table border="1" cellspacing="0" cellpadding="10"><thead><tr><th>번호</th><th>부서</th><th>성명</th><th>서명</th></tr></thead><tbody>${names}</tbody></table><p>실제 운영에서는 등록된 PNG 서명 이미지가 이 칸에 표시됩니다.</p></body></html>`;
+  const names = job.people.map((person, index) => {
+    const stamp = job.showSignTime && person.time ? '<br><small>' + escapeHtml(person.time) + '</small>' : '';
+    return `<tr><td>${index + 1}</td><td>${escapeHtml(person.department)}</td><td>${escapeHtml(person.name)}${stamp}</td><td>${person.time ? '데모 서명' : '미서명'}</td></tr>`;
+  }).join('');
+  const count = job.people.length;
+  const summary = job.showRate ? `<p>대상 ${count}명 · 서명 ${job.total}명 · 미서명 ${count - job.total}명 · 서명률 ${Math.round(job.total / count * 1000) / 10}%</p>` : '';
+  return `<!doctype html><html lang="ko"><meta charset="utf-8"><body><h1>${escapeHtml(job.trainingTitle)} 서명등록부</h1><p>${escapeHtml(formatKoreanDate(job.date))} · 데모 미리보기</p><table border="1" cellspacing="0" cellpadding="10"><thead><tr><th>번호</th><th>부서</th><th>성명</th><th>서명</th></tr></thead><tbody>${names}</tbody></table>${summary}<p>실제 운영에서는 등록된 PNG 서명 이미지가 이 칸에 표시됩니다.</p></body></html>`;
 }
 
 async function openExportPreview(job) {
@@ -2772,6 +2893,8 @@ function restoreExportSettings(training) {
   $('exportSort').value = 'registration';
   $('exportOutputType').value = 'pdf';
   $('exportShowRate').checked = true;
+  $('exportShowSignTime').checked = true;
+  $('exportExcludeOffice').checked = false;
   $('exportDate').value = training.daily ? todaySeoul() : training.date;
   try {
     const saved = JSON.parse(localStorage.getItem(EXPORT_SETTINGS_KEY) || 'null');
@@ -2781,6 +2904,8 @@ function restoreExportSettings(training) {
     if (['registration', 'department', 'name'].includes(saved.sort)) $('exportSort').value = saved.sort;
     if (['pdf', 'xlsx', 'print'].includes(saved.outputType)) $('exportOutputType').value = saved.outputType;
     $('exportShowRate').checked = saved.showRate !== false;
+    $('exportShowSignTime').checked = saved.showSignTime !== false;
+    $('exportExcludeOffice').checked = saved.trainingId === training.id && saved.excludeOffice === true;
   } catch { /* 손상된 브라우저 설정은 기본값을 사용합니다. */ }
 }
 
@@ -2819,7 +2944,8 @@ function closeAdminAndLogout() {
   }
 }
 
-async function initializePublicApp() {
+async function initializePublicApp(refreshStaffId = '') {
+  state.myUnsignedRequest += 1;
   clearPublicOnsiteCode();
   preparePublicOnsiteCode(false);
   state.selectedTraining = null;
@@ -2834,8 +2960,13 @@ async function initializePublicApp() {
     state.publicData = await rpc('get_public_data', { shareToken }, { admin: false });
     if (!state.publicData.privacyReady) throw Object.assign(new Error('관리자가 개인정보 처리 안내를 완료하지 않았습니다.'), { code: 'PRIVACY_NOT_READY' });
     applySettings(state.publicData.settings || {});
-    renderTrainings();
-    showPanel('trainingPanel');
+    const draft = readSignerDraft();
+    const remembered = state.publicData.staff.find(item =>
+      item.id === draft?.staffId && item.department === draft.department && item.name === draft.name);
+    const savedId = remembered?.id || rememberedStaffId();
+    state.myStaffId = refreshStaffId || (state.publicData.staff.some(item => item.id === savedId) ? savedId : '');
+    setHidden($('trainingViews'), !state.publicData.trainings.length);
+    setTrainingView(Boolean(state.myStaffId && state.publicData.trainings.length));
     if (DEMO) showStatus('데모 화면입니다. 입력 내용은 실제로 저장되지 않습니다.', false);
   } catch (error) {
     const unavailable = error.code === 'INVALID_LINK';
@@ -2846,16 +2977,39 @@ async function initializePublicApp() {
 }
 
 function bindEvents() {
+  $('showAllTrainings').addEventListener('click', () => setTrainingView(false));
+  $('showMyUnsigned').addEventListener('click', () => setTrainingView(true));
+  $('myDepartment').addEventListener('change', () => renderMyStaff());
+  $('myStaff').addEventListener('change', loadMyUnsigned);
+  $('rememberMyStaff').addEventListener('change', event => {
+    saveMyStaffId(event.currentTarget.checked ? state.myStaffId : '');
+  });
+  $('refreshMyUnsigned').addEventListener('click', () => initializePublicApp(state.myStaffId));
+  $('resetMyStaff').addEventListener('click', () => {
+    if ($('rememberMyStaff').checked) saveMyStaffId('');
+    state.myStaffId = '';
+    setTrainingView(true);
+    $('myDepartment').focus();
+  });
+  $('viewMyUnsigned').addEventListener('click', () => {
+    state.myStaffId = $('staffSelect').value;
+    setTrainingView(true);
+  });
   $('departmentSelect').addEventListener('change', handleDepartmentSelection);
   $('staffSelect').addEventListener('change', handleStaffSelection);
   $('forgetSignerDraft').addEventListener('click', forgetSignerDraft);
   $('goToSignature').addEventListener('click', goToSignature);
-  $('backToTraining').addEventListener('click', () => { clearPublicOnsiteCode(); showPanel('trainingPanel'); });
+  $('backToTraining').addEventListener('click', () => { clearPublicOnsiteCode(); setTrainingView(state.myUnsignedView); });
   $('backToPerson').addEventListener('click', () => { clearPublicOnsiteCode(); showPanel('personPanel'); });
   $('submitSignature').addEventListener('click', submitSignature);
   $('clearSignature').addEventListener('click', clearSignature);
   $('undoSignature').addEventListener('click', undoSignature);
-  $('signAnother').addEventListener('click', () => { clearPublicOnsiteCode(); state.selectedTraining = null; state.selectedStaff = null; showPanel('trainingPanel'); });
+  $('signAnother').addEventListener('click', () => {
+    clearPublicOnsiteCode();
+    state.selectedTraining = null;
+    state.selectedStaff = null;
+    setTrainingView(true);
+  });
   $('onsiteCodeInput').addEventListener('input', event => {
     event.currentTarget.value = event.currentTarget.value.replace(/\D/g, '').slice(0, 6);
     event.currentTarget.removeAttribute('aria-invalid');

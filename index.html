@@ -10,11 +10,11 @@
   <link id="faviconLink" rel="icon" type="image/svg+xml" href="favicon.svg?v=20260720.5">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link rel="stylesheet" href="assets/styles.css?v=20260911.1">
+  <link rel="stylesheet" href="assets/styles.css?v=20261223.1">
   <script src="assets/config.js?v=20260911.1"></script>
   <script src="assets/public-bootstrap.js?v=20260911.1"></script>
   <script src="vendor/qrcode.js" defer></script>
-  <script type="module" src="assets/app.js?v=20260911.1"></script>
+  <script type="module" src="assets/app.js?v=20261223.1"></script>
 </head>
 <body data-panel="loadingPanel">
   <a class="skip-link" href="#mainContent">본문으로 바로가기</a>
@@ -65,7 +65,22 @@
     <section id="trainingPanel" class="card hidden" aria-labelledby="trainingHeading">
       <div class="eyebrow">1단계</div>
       <h1 id="trainingHeading">어떤 연수에 참여하셨나요?</h1>
-      <p class="helper">오늘 서명할 수 있는 연수를 선택해 주세요.</p>
+      <div id="trainingViews" class="training-views" role="group" aria-label="연수 목록 선택">
+        <button type="button" id="showAllTrainings" aria-pressed="true" aria-controls="trainingList">전체 연수</button>
+        <button type="button" id="showMyUnsigned" aria-pressed="false" aria-controls="myUnsignedFilters trainingList">내 미서명 연수</button>
+      </div>
+      <section id="myUnsignedFilters" class="hidden" aria-label="내 미서명 연수 조회">
+        <div class="my-unsigned-fields">
+          <label>부서<select id="myDepartment"></select></label>
+          <label>성명<select id="myStaff" disabled></select></label>
+          <button id="refreshMyUnsigned" type="button" class="button secondary" disabled>새로고침</button>
+        </div>
+        <div class="my-unsigned-summary">
+          <p id="myUnsignedStatus" role="status" aria-live="polite"></p>
+          <button id="resetMyStaff" class="text-button hidden" type="button">선택 지우기</button>
+        </div>
+        <label id="rememberMyStaffLabel" class="inline-check hidden"><input id="rememberMyStaff" type="checkbox"> 이 기기에서 내 이름 기억하기</label>
+      </section>
       <div id="trainingList" class="choice-grid"></div>
       <div id="noTraining" class="empty-state empty-training hidden">
         <div class="empty-training-icon" aria-hidden="true">—</div>
@@ -95,6 +110,7 @@
         <button id="backToTraining" class="button secondary" type="button">이전</button>
         <button id="goToSignature" class="button primary" type="button" disabled>서명하러 가기</button>
       </div>
+      <button id="viewMyUnsigned" type="button" class="text-button hidden">내 미서명 연수 보기</button>
     </section>
 
     <section id="signaturePanel" class="card hidden" aria-labelledby="signatureHeading">
@@ -282,8 +298,13 @@
                 <label>열 수<select id="exportColumns"><option value="1">1열</option><option value="2" selected>2열</option><option value="3">3열</option></select></label>
                 <label>정렬<select id="exportSort"><option value="registration" selected>등록순</option><option value="department">부서순</option><option value="name">이름순</option></select></label>
                 <label>출력 방식<select id="exportOutputType"><option value="pdf" selected>PDF</option><option value="xlsx">엑셀</option><option value="print">인쇄하기</option></select></label>
-                <label class="inline-check"><input id="exportShowRate" type="checkbox" checked> 서명률 표시</label>
               </div>
+              <div class="export-options">
+                <label class="inline-check"><input id="exportShowRate" type="checkbox" checked> 서명률 표시</label>
+                <label class="inline-check"><input id="exportShowSignTime" type="checkbox" checked> 이름 아래 서명 날짜·시간 표시</label>
+                <label class="inline-check"><input id="exportExcludeOffice" type="checkbox"> 행정실 제외</label>
+              </div>
+              <p class="form-hint">행정실 제외 시 출력 명단과 서명률에서만 제외됩니다. 원본 기록은 유지됩니다.</p>
               <p class="form-hint">모바일에서는 용지 크기에 맞춰 축소되어 보이지만, 저장·인쇄 결과는 A4 규격으로 만들어집니다.</p>
               <button class="button primary" type="submit">미리보기 만들기</button>
             </form>

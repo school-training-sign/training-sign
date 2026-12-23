@@ -58,10 +58,21 @@ h2, h3 { letter-spacing: -.025em; }
 .centered { text-align: center; padding-block: 4rem; }
 .helper { color: var(--muted); }
 .eyebrow { margin-bottom: .45rem; color: var(--brand); font-size: .77rem; font-weight: 900; letter-spacing: .09em; text-transform: uppercase; }
-.choice-grid { display: grid; gap: .75rem; margin-top: 1.4rem; }
+.training-views { display: inline-flex; max-width: 100%; gap: .25rem; margin-top: .6rem; padding: .22rem; border-radius: 13px; background: var(--canvas); }
+.training-views button { flex: 1 0 auto; min-height: 40px; border: 0; padding: .5rem 1.1rem; border-radius: 10px; font-size: .9rem; font-weight: 750; color: var(--muted); background: transparent; }
+.training-views button[aria-pressed="true"] { color: white; background: var(--brand); }
+.my-unsigned-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: .75rem; margin: 1rem 0 .5rem; }
+.my-unsigned-fields label, .my-unsigned-fields select { min-width: 0; }
+.my-unsigned-summary { display: flex; align-items: center; justify-content: space-between; gap: .4rem; color: var(--brand-dark); font-size: .87rem; }
+.my-unsigned-summary p { margin: 0; overflow-wrap: anywhere; }
+.my-unsigned-summary button { flex-shrink: 0; font-size: .8rem; }
+#rememberMyStaffLabel { font-size: .8rem; font-weight: 600; }
+#viewMyUnsigned { display: block; margin: .8rem auto 0; }
+.choice-grid { display: grid; gap: .75rem; margin-top: 1rem; }
+.choice-grid:empty { margin: 0; }
 .choice-card { display: grid; grid-template-columns: 1fr auto; gap: .65rem; width: 100%; padding: 1rem 1.05rem; border: 1px solid var(--line); border-radius: 16px; text-align: left; background: #fff; color: var(--ink); transition: transform .14s ease, border-color .14s ease, box-shadow .14s ease; }
 .choice-card:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: 0 10px 24px rgba(49, 92, 84, .09); }
-.choice-card strong { font-size: 1.04rem; }
+.choice-card strong { color: var(--ink); font-size: 1.04rem; overflow-wrap: anywhere; }
 .choice-card span, .choice-card small { color: var(--muted); }
 .choice-meta { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .35rem; }
 .pill { display: inline-flex; border-radius: 999px; padding: .27rem .55rem; background: var(--brand-soft); color: var(--brand-dark) !important; font-size: .76rem; font-weight: 750; }
@@ -283,6 +294,16 @@ body[data-panel="trainingPanel"] .site-footer { flex: 0 0 auto; padding: .55rem 
 .row-actions button { min-height: 34px; border: 1px solid var(--line); border-radius: 9px; background: #fff; padding: .35rem .55rem; color: #40504b; font-size: .78rem; font-weight: 750; }
 .row-actions button.danger { color: var(--danger); border-color: #edc7c3; }
 .inline-check { display: flex; grid-template-columns: auto 1fr; align-items: center; gap: .45rem; min-height: 44px; }
+.export-options { display: flex; flex-wrap: wrap; gap: 0 1.3rem; margin-top: .65rem; }
+.export-options .inline-check { cursor: pointer; font-size: .86rem; }
+@media (max-width: 580px) {
+  .training-views { display: flex; }
+  .training-views button { padding: .5rem .45rem; }
+  .my-unsigned-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .55rem; }
+  .my-unsigned-fields select { padding: .6rem .25rem; font-size: .86rem; }
+  #refreshMyUnsigned { grid-column: span 2; min-height: 38px; padding: .4rem; font-size: .83rem; }
+  .export-options { display: grid; gap: 0; }
+}
 .import-row, .filter-row, .inline-form { display: flex; align-items: center; gap: .7rem; margin-bottom: 1rem; }
 #renameDepartmentForm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content; }
 #renameDepartmentForm .button { min-width: 7.5rem; white-space: nowrap; }
