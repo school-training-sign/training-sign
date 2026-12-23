@@ -514,10 +514,75 @@ function applySettings(settings) {
   applyQrMascot(String(settings.qrMascotData || ''));
 }
 
+function bindMobileFullscreen() {
+  if (!window.matchMedia || navigator.standalone ||
+      window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
+  const root = document.documentElement;
+  const button = $('screenToggle');
+  const touch = window.matchMedia('(pointer: coarse)');
+  const supported = Boolean(
+    (root.requestFullscreen && document.fullscreenEnabled !== false) ||
+    (root.webkitRequestFullscreen && document.webkitFullscreenEnabled !== false)
+  );
+  const active = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  let attempted = false;
+  let pending = false;
+
+  function syncButton() {
+    const label = active() ? '전체 화면 종료' : supported ? '전체 화면' : '주소창 숨기는 방법';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.classList.toggle('expanded', active());
+  }
+
+  function showHelp() {
+    const iphone = /iPhone|iPod/.test(navigator.userAgent);
+    showToast(iphone
+      ? 'Safari에서 주소창 왼쪽의 페이지 메뉴를 누르고 ‘도구 막대 가리기’를 선택해 주세요.'
+      : '이 브라우저에서는 전체 화면을 사용할 수 없습니다. 휴대폰의 기본 브라우저로 열어 주세요.', 5500);
+  }
+
+  async function toggle(manual) {
+    if (pending) return;
+    attempted = true;
+    if (!supported) return showHelp();
+    pending = true;
+    try {
+      if (active()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else await document.webkitExitFullscreen();
+      } else if (root.requestFullscreen && document.fullscreenEnabled !== false) {
+        await root.requestFullscreen({ navigationUI: 'hide' });
+      } else {
+        await root.webkitRequestFullscreen();
+      }
+    } catch {
+      // QR 스캐너의 내장 브라우저가 거절해도 연수 선택과 서명은 그대로 진행한다.
+      if (manual) showHelp();
+    } finally {
+      pending = false;
+      syncButton();
+    }
+  }
+
+  button.addEventListener('click', () => toggle(true));
+  document.addEventListener('fullscreenchange', syncButton);
+  document.addEventListener('webkitfullscreenchange', syncButton);
+  // QR과 공유 링크는 같은 주소다. 전체 화면은 참여자가 직접 누른 순간에만 요청할 수 있다.
+  $('trainingPanel').addEventListener('click', event => {
+    if (!supported || attempted || active() || !shareToken || !event.isTrusted) return;
+    if (!touch.matches && event.pointerType !== 'touch') return;
+    if (event.target.closest('#trainingList button, #trainingViews button')) toggle(false);
+  }, true);
+  syncButton();
+  setHidden(button, false);
+}
+
 function showPanel(panelId) {
   document.body.dataset.panel = panelId;
   ['loadingPanel', 'invalidPanel', 'trainingPanel', 'personPanel', 'signaturePanel', 'successPanel']
     .forEach(id => setHidden($(id), id !== panelId));
+  if (window.scrollY > 0) window.scrollTo(0, 0);
   const step = panelId === 'personPanel' ? 2 : panelId === 'signaturePanel' ? 3 : 1;
   document.querySelectorAll('#stepper li').forEach(item => {
     const value = Number(item.dataset.step);
@@ -2977,6 +3042,7 @@ async function initializePublicApp(refreshStaffId = '') {
 }
 
 function bindEvents() {
+  bindMobileFullscreen();
   $('showAllTrainings').addEventListener('click', () => setTrainingView(false));
   $('showMyUnsigned').addEventListener('click', () => setTrainingView(true));
   $('myDepartment').addEventListener('change', () => renderMyStaff());
